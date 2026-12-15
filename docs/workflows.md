@@ -1,6 +1,6 @@
 # Workflows
 
-This repository includes eleven operational GitHub Actions workflows:
+This repository includes twelve operational GitHub Actions workflows:
 
 - `02 - Config-Label-Sync`
 - `Config-Reset`
@@ -13,6 +13,7 @@ This repository includes eleven operational GitHub Actions workflows:
 - `01 - Org-Label-Sync`
 - `04 - Remove-Labels`
 - `06 - Transfer-Labels`
+- `07 - Update-README-Labels`
 
 `Label Test`, `Refresh Label Test After Review`, and `05 - Distribute-Label-Workflow` are covered in [Label Test](label-test.md). `Validate-Configs` is covered in [Configuration](configuration.md).
 
@@ -119,6 +120,20 @@ Override mode stops before any changes if the receiving repository has a label n
 Transfers pause at least one second between label writes to reduce GitHub secondary rate limits. When GitHub rejects a request due to rate limiting, the workflow logs the wait and retries up to five times, honoring `Retry-After` and exhausted primary-limit reset headers. Retry waits start at one minute and grow exponentially; GitHub's headers can require a longer pause. A transfer creating 233 labels takes roughly four minutes plus API response time and any rate-limit waits. Permission, validation, and ambiguous network/server errors still stop the run. Rerun a partially completed transfer with the same inputs to finish the remaining changes.
 
 The workflow uses the Org-Label-Sync changelog layout in the GitHub Actions run summary, showing the source and receiving repositories, test and override settings, starting label counts, and created, updated, deleted, and retained counts. Retained labels are existing receiving labels left unchanged. Preview changelogs are marked as test-mode output. If the transfer fails partway through, the summary records completed changes and the failure; rerunning continues from the current label state.
+
+## 07 - Update-README-Labels
+
+Run `07 - Update-README-Labels` manually to write a table of every managed label and its Label Test interactions (required, failing, path, approval, sticky, and review request rules) into `README.md`, right under the introduction. The table sits between `<!-- label-table:start -->` and `<!-- label-table:end -->` markers and is replaced on each run, so edit the config rather than the table. Labels that a rule names but `config/labels.jsonc` does not are listed too and marked as such.
+
+To also run it on pushes to the default branch that change `config/labels.jsonc`, `config/label-test-workflow-config.jsonc`, or `config/properties.jsonc`, set `updateOnPush` in `config/properties.jsonc`:
+
+```jsonc
+"readmeLabelTable": {
+  "updateOnPush": false
+}
+```
+
+It is off by default. The README commit is made by `github-actions[bot]` and only when the table changed.
 
 ## Config-Reset
 

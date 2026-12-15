@@ -4,7 +4,7 @@
 
 All project config lives in `config/` and uses JSONC, so comments are allowed.
 
-- `config/properties.jsonc`: organization, source repository, and authentication settings
+- `config/properties.jsonc`: organization, source repository, authentication, and README label table settings
 - `config/labels.jsonc`: managed labels to create or update across the organization
 - `config/deleted-labels.jsonc`: labels that should be deleted from target repositories
 - `config/github-default-labels.jsonc`: exact GitHub default label specs that can be pruned
@@ -50,6 +50,7 @@ The workflow `repositories` input still overrides the configured filter for a si
 - `labels.jsonc` starts empty until labels are defined or synced from the source repository
 - `deleted-labels.jsonc` starts empty and is populated when managed labels are removed from the source repository
 - `repository-filter.jsonc` defaults to blacklist mode, which targets all discovered org repositories except listed exclusions
+- `07 - Update-README-Labels` only runs manually unless `readmeLabelTable.updateOnPush` is enabled
 - Automatic organization sync is disabled by default; when enabled, unmanaged label deletion is off and exact GitHub default label deletion is on
 - `Config-Reset` resets `repository-filter.jsonc` to empty whitelist mode, which targets no repositories until entries are added
 - GitHub default labels are pruned only when they exactly match `config/github-default-labels.jsonc`
@@ -69,6 +70,7 @@ Validation checks include:
 - Invalid repository names
 - Repository filter shape, `filterMode`, and custom property rule shape
 - Automatic sync setting types and label replacement syntax
+- README label table setting type
 - Label Test workflow config shape
 - Label Test user and `teams/<slug>` approver, sticky label remover, and review request reviewer syntax
 - Label Test path label entries and globs

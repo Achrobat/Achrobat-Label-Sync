@@ -29,6 +29,7 @@ async function main() {
   await runValidation("remove-labels.mjs");
   await runValidation("check-pr-label-policy.mjs");
   await runValidation("distribute-label-test-workflows.mjs");
+  await runValidation("update-readme-labels.mjs");
 }
 
 main().catch((error) => {

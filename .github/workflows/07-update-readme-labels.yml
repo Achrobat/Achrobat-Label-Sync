@@ -1,0 +1,75 @@
+name: 07 - Update-README-Labels
+
+on:
+  workflow_dispatch:
+  # Push runs only update the README when "readmeLabelTable.updateOnPush" is true in config/properties.jsonc.
+  push:
+    paths:
+      - "config/labels.jsonc"
+      - "config/label-test-workflow-config.jsonc"
+      - "config/properties.jsonc"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-readme-labels
+
+jobs:
+  update-readme:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+
+      - name: Load README label table settings
+        id: settings
+        run: node scripts/update-readme-labels.mjs --export-settings
+
+      - name: Load properties
+        id: properties
+        if: ${{ github.event_name == 'workflow_dispatch' || steps.settings.outputs.update_on_push == 'true' }}
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/export-properties.mjs
+
+      - name: Resolve PAT auth token
+        if: ${{ steps.properties.outcome == 'success' && steps.properties.outputs.auth_mode == 'pat' }}
+        env:
+          AUTH_MODE: pat
+          PAT_TOKEN: ${{ secrets[steps.properties.outputs.pat_token_secret_name] }}
+        run: node scripts/create-github-auth-token.mjs
+
+      - name: Resolve GitHub App auth token
+        if: ${{ steps.properties.outcome == 'success' && steps.properties.outputs.auth_mode == 'githubApp' }}
+        env:
+          AUTH_MODE: githubApp
+          GITHUB_APP_PRIVATE_KEY: ${{ secrets[steps.properties.outputs.github_app_private_key_secret_name] }}
+        run: node scripts/create-github-auth-token.mjs
+
+      - name: Update README label table
+        if: ${{ steps.properties.outcome == 'success' }}
+        run: node scripts/update-readme-labels.mjs
+
+      - name: Commit README update
+        if: ${{ steps.properties.outcome == 'success' }}
+        run: |
+          if git diff --quiet -- README.md; then
+            echo "README label table is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "Update README label table"
+          git remote set-url origin "https://x-access-token:${PUSH_TOKEN}@github.com/${{ github.repository }}.git"
+          git push origin "HEAD:${{ github.event.repository.default_branch }}"

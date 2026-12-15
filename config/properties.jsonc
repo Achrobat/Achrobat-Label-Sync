@@ -14,5 +14,9 @@
       "privateKeySecretName": "LABEL_SYNC_APP_PRIVATE_KEY"
     }
   },
-  "sourceRepository": "Achrobat/Achrobat-Label-Sync"
+  "sourceRepository": "Achrobat/Achrobat-Label-Sync",
+  "readmeLabelTable": {
+    // When true, 07 - Update-README-Labels also runs on pushes that change the label config. It can always be run manually.
+    "updateOnPush": false
+  }
 }

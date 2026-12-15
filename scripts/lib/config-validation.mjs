@@ -167,6 +167,19 @@ export function validateProperties(properties, options = {}) {
   return validated;
 }
 
+export function validateReadmeLabelTable(properties) {
+  const settings = properties.readmeLabelTable ?? {};
+  assert(
+    settings && typeof settings === "object" && !Array.isArray(settings),
+    'config/properties.jsonc field "readmeLabelTable" must be an object.',
+  );
+  assert(
+    settings.updateOnPush === undefined || typeof settings.updateOnPush === "boolean",
+    'config/properties.jsonc field "readmeLabelTable.updateOnPush" must be true or false.',
+  );
+  return { updateOnPush: settings.updateOnPush ?? false };
+}
+
 function validateLabelSpecs(labels, { configPath, itemLabel }) {
   assert(Array.isArray(labels), `${configPath} must contain an array.`);
 
