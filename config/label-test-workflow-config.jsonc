@@ -65,7 +65,7 @@
   // Set "ignoreDeletions": true on an entry to skip deleted files and files moved out of the matched paths.
   "pathLabels": [
     // { "label": "Asset Change", "paths": ["**/assets/**"] }
-    { "label": "Asset Change", "paths": ["**/assets/**"] }
+    { "label": "Asset Change", "ignoreDeletions": true, "paths": ["**/assets/**/*.{png,jpg,jpeg,gif,mcmeta,ogg,wav,mp3,psd,xcf,pdn,obj,mtl,blend,tcn}"] }
   ],
 
   // Sticky labels stay on a PR once applied. If anyone other than a listed remover (user, team member, or
