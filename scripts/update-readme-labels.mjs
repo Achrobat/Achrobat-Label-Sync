@@ -92,7 +92,7 @@ export function buildLabelRows({ labels, labelTestConfig, repositoryLabels = {},
   }
 
   for (const entry of labelTestConfig.pathLabels) {
-    add(entry.label, `Added when a PR changes ${entry.paths.map(code).join(", ")}`);
+    add(entry.label, `Added when a PR changes ${entry.paths.map(code).join(", ")}${entry.ignoreDeletions ? " (deletions don't count)" : ""}`);
   }
 
   for (const group of groupMembers(labelTestConfig.protectedLabelApprovals, "approver", organization).values()) {

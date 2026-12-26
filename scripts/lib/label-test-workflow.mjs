@@ -169,7 +169,8 @@ async function isAuthorizedMember(members, login, isTeamMember) {
 export const PULL_REQUEST_FILES_LIMIT = 3000;
 
 // Returns the path labels a PR should gain. Renamed files match on their old path as well, so moving a
-// file out of a matched folder still counts. If the file list was cut off, every missing path label is
+// file out of a matched folder still counts. Entries with ignoreDeletions skip removed files and old paths.
+// If the file list was cut off, every missing path label is
 // returned, because the unseen files could match.
 export function findPathLabelsToAdd({ config, prLabels, changedFiles, filesTruncated = false }) {
   const present = labelNames(prLabels);
@@ -179,11 +180,13 @@ export function findPathLabelsToAdd({ config, prLabels, changedFiles, filesTrunc
     return missing.map((entry) => entry.label);
   }
 
-  const filePaths = changedFiles.flatMap((file) => [file?.filename, file?.previous_filename])
-    .filter((filePath) => typeof filePath === "string" && filePath);
+  const isPath = (filePath) => typeof filePath === "string" && filePath;
+  const allPaths = changedFiles.flatMap((file) => [file?.filename, file?.previous_filename]).filter(isPath);
+  const keptPaths = changedFiles.filter((file) => file?.status !== "removed").map((file) => file?.filename).filter(isPath);
 
   return missing
-    .filter((entry) => filePaths.some((filePath) => entry.paths.some((glob) => path.posix.matchesGlob(filePath, glob))))
+    .filter((entry) => (entry.ignoreDeletions ? keptPaths : allPaths)
+      .some((filePath) => entry.paths.some((glob) => path.posix.matchesGlob(filePath, glob))))
     .map((entry) => entry.label);
 }
 

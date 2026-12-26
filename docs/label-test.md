@@ -75,6 +75,7 @@ Behavior:
 
 - `paths` takes one glob or a list. Globs are relative to the repository root and case-sensitive. `**` matches any number of folders, so `**/assets/**` matches `assets/` and `src/main/resources/assets/` alike; `*` stays within one folder.
 - A renamed file matches on its old path as well as its new one, so moving files out of a matched folder still adds the label. Deleted files match too.
+- Set `"ignoreDeletions": true` on an entry (default `false`) to skip deleted files and the old paths of renamed files. Added, edited and replaced files still add the label, even if the pull request also deletes some.
 - Path labels are only added, never removed. A path label removed by hand stays off until the next push that still matches. To keep it on between pushes, also list it in `stickyLabels`.
 - GitHub lists at most 3000 changed files for a pull request. A pull request at that limit gets every path label it is missing, since the unlisted files could match.
 - Pull requests opened by an `ignoredPullRequestAuthors` login are skipped. Pull requests opened before a path label was configured are checked on their next push.

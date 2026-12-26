@@ -352,13 +352,13 @@ test("validateLabelTestWorkflowConfig accepts path labels and defaults them to a
   const config = validateLabelTestWorkflowConfig({
     pathLabels: [
       { label: " Asset Change ", paths: ["**/assets/**", " **/assets/** ", "resourcepacks/**"] },
-      { label: "Docs", paths: "docs/**" },
+      { label: "Docs", paths: "docs/**", ignoreDeletions: true },
     ],
   });
 
   assert.deepEqual(config.pathLabels, [
-    { label: "Asset Change", paths: ["**/assets/**", "resourcepacks/**"] },
-    { label: "Docs", paths: ["docs/**"] },
+    { label: "Asset Change", paths: ["**/assets/**", "resourcepacks/**"], ignoreDeletions: false },
+    { label: "Docs", paths: ["docs/**"], ignoreDeletions: true },
   ]);
 });
 
@@ -382,6 +382,12 @@ test("validateLabelTestWorkflowConfig rejects invalid path labels", () => {
   assert.throws(
     () => validateLabelTestWorkflowConfig({ pathLabels: [{ label: "Asset Change", paths: ["/assets/**"] }] }),
     /path "\/assets\/\*\*" must be relative to the repository root/,
+  );
+  assert.throws(
+    () => validateLabelTestWorkflowConfig({
+      pathLabels: [{ label: "Asset Change", paths: ["**/assets/**"], ignoreDeletions: "true" }],
+    }),
+    /pathLabels entry "Asset Change" ignoreDeletions must be true or false\./,
   );
   assert.throws(
     () => validateLabelTestWorkflowConfig({

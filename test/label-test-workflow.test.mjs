@@ -957,6 +957,23 @@ test("findPathLabelsToAdd matches the old path of a renamed file", () => {
   }), ["Asset Change"]);
 });
 
+test("findPathLabelsToAdd skips deletions only for entries with ignoreDeletions", () => {
+  const labelsFor = (ignoreDeletions, ...changedFiles) => findPathLabelsToAdd({
+    config: { ...emptyConfig, pathLabels: [{ label: "Asset Change", paths: ["**/assets/**"], ignoreDeletions }] },
+    prLabels: [],
+    changedFiles,
+  });
+  const removed = { filename: "assets/old.png", status: "removed" };
+  const movedOut = { filename: "art/x.png", previous_filename: "assets/x.png", status: "renamed" };
+  const movedWithin = { filename: "assets/b.png", previous_filename: "assets/a.png", status: "renamed" };
+
+  assert.deepEqual(labelsFor(false, removed), ["Asset Change"]);
+  assert.deepEqual(labelsFor(true, removed, movedOut), []);
+  assert.deepEqual(labelsFor(true, movedWithin), ["Asset Change"]);
+  assert.deepEqual(labelsFor(true, removed, { filename: "assets/new.png", status: "added" }), ["Asset Change"]);
+  assert.deepEqual(labelsFor(true, { filename: "assets/edit.png", status: "modified" }), ["Asset Change"]);
+});
+
 test("findPathLabelsToAdd adds every missing path label when the file list is truncated", () => {
   assert.deepEqual(findPathLabelsToAdd({
     config: pathLabelConfig,

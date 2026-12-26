@@ -758,7 +758,12 @@ function validatePathLabels(entries) {
       return glob;
     });
 
-    return { label, paths: [...new Set(paths)] };
+    assert(
+      entry.ignoreDeletions === undefined || typeof entry.ignoreDeletions === "boolean",
+      `${configKey} entry "${label}" ignoreDeletions must be true or false.`,
+    );
+
+    return { label, paths: [...new Set(paths)], ignoreDeletions: entry.ignoreDeletions ?? false };
   });
 }
 

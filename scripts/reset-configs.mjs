@@ -136,6 +136,7 @@ const configDefaults = {
   // back on the next matching push; list it in stickyLabels as well to keep it on between pushes. Globs are
   // relative to the repository root and case-sensitive: "**/assets/**" matches an assets folder anywhere.
   // Renamed files also match on their old path. A PR with 3000 or more changed files gets every path label.
+  // Set "ignoreDeletions": true on an entry to skip deleted files and files moved out of the matched paths.
   "pathLabels": [
     // { "label": "Asset Change", "paths": ["**/assets/**"] }
   ],
