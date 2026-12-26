@@ -26,6 +26,7 @@ const labelTestConfig = validateLabelTestWorkflowConfig({
   protectedLabelApprovals: [{ label: "Affects Balance", approver: "teams/admin, UltraProdigy" }],
   pathLabels: [{ label: "Asset Change", paths: ["**/assets/**"] }],
   stickyLabels: [{ label: "Asset Change", remover: "teams/admin, my-app[bot]" }],
+  restrictedLabels: [{ label: "Plain", adder: "teams/admin" }],
   reviewRequests: [
     { label: "Affects Balance", reviewer: "teams/balance", when: "afterApproval" },
     { label: "Bug Fix", reviewer: "UltraProdigy", when: "afterApproval", approvedBy: "Someone" },
@@ -37,7 +38,10 @@ test("buildLabelRows lists every label and describes each interaction", () => {
   const byName = Object.fromEntries(rows.map((row) => [row.name, row]));
 
   assert.deepEqual(rows.map((row) => row.name), ["Affects Balance", "Asset Change", "Bug Fix", "Plain", "Zen"]);
-  assert.deepEqual(byName.Plain.interactions, ["Fails Label Test"]);
+  assert.deepEqual(byName.Plain.interactions, [
+    "Fails Label Test",
+    "Restricted, only [admin team](https://github.com/orgs/Org/teams/admin) can add it",
+  ]);
   assert.deepEqual(byName["Affects Balance"].interactions, [
     "Needs approval from [admin team](https://github.com/orgs/Org/teams/admin) or [UltraProdigy](https://github.com/UltraProdigy)",
     "Requests review from [balance team](https://github.com/orgs/Org/teams/balance) once someone else approves",

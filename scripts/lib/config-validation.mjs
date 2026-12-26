@@ -640,6 +640,15 @@ function validateStickyLabels(entries) {
   });
 }
 
+// Bot logins are allowed so other automation, such as a separate GitHub App, can add the label.
+function validateRestrictedLabels(entries) {
+  return validateLabelMemberEntries(entries, {
+    configKey: "restrictedLabels",
+    role: "adder",
+    allowBotLogins: true,
+  });
+}
+
 const REVIEW_REQUEST_TIMINGS = new Set(["labeled", "afterApproval"]);
 
 // Review requests ask a user or team to review a PR that has the label. "labeled" requests as soon as the
@@ -767,10 +776,10 @@ function validatePathLabels(entries) {
   });
 }
 
-function validateStickyLabelComment(value) {
+function validateLabelTestBoolean(value, configKey) {
   assert(
     typeof value === "boolean",
-    'config/label-test-workflow-config.jsonc field "stickyLabelComment" must be true or false.',
+    `config/label-test-workflow-config.jsonc field "${configKey}" must be true or false.`,
   );
   return value;
 }
@@ -799,7 +808,15 @@ export function validateLabelTestWorkflowConfig(labelTestWorkflowConfig) {
     repositoryLabels: validateRepositoryLabelEntries(labelTestWorkflowConfig.repositoryLabels ?? {}),
     protectedLabelApprovals: validateProtectedLabelApprovals(labelTestWorkflowConfig.protectedLabelApprovals ?? []),
     stickyLabels,
-    stickyLabelComment: validateStickyLabelComment(labelTestWorkflowConfig.stickyLabelComment ?? false),
+    stickyLabelComment: validateLabelTestBoolean(
+      labelTestWorkflowConfig.stickyLabelComment ?? false,
+      "stickyLabelComment",
+    ),
+    restrictedLabels: validateRestrictedLabels(labelTestWorkflowConfig.restrictedLabels ?? []),
+    restrictedLabelComment: validateLabelTestBoolean(
+      labelTestWorkflowConfig.restrictedLabelComment ?? false,
+      "restrictedLabelComment",
+    ),
     reviewRequests: validateReviewRequests(labelTestWorkflowConfig.reviewRequests ?? []),
     pathLabels: validatePathLabels(labelTestWorkflowConfig.pathLabels ?? []),
     // Defaults to whitelist so a config without "filterMode" distributes to no repositories until some are listed.

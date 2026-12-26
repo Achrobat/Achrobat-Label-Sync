@@ -3,11 +3,14 @@ import { pathToFileURL } from "node:url";
 import { assert, normalizeName, readJsonc } from "./lib/config-utils.mjs";
 import { validateLabelTestWorkflowConfig, validateProperties } from "./lib/config-validation.mjs";
 import {
+  buildRestrictedLabelComment,
   buildStickyLabelComment,
   describeReviewer,
   evaluatePrLabelTest,
   findPathLabelsToAdd,
+  findRestrictedLabelsToRemove,
   findStickyLabelsToRestore,
+  formatRestrictedRemoval,
   formatReviewRequest,
   formatReviewWithdrawal,
   formatStickyRestoration,
@@ -79,6 +82,16 @@ async function addPullRequestLabels(token, repository, pullRequestNumber, labels
   return githubRequest(token, "POST", `/repos/${repository}/issues/${pullRequestNumber}/labels`, { labels });
 }
 
+async function removePullRequestLabel(token, repository, pullRequestNumber, label) {
+  return githubRequest(
+    token,
+    "DELETE",
+    `/repos/${repository}/issues/${pullRequestNumber}/labels/${encodeURIComponent(label)}`,
+    undefined,
+    { allowNotFound: true },
+  );
+}
+
 async function getPullRequestFiles(token, repository, pullRequestNumber) {
   return getAllPages(token, `/repos/${repository}/pulls/${pullRequestNumber}/files`);
 }
@@ -111,8 +124,32 @@ async function removePullRequestReviewer(token, repository, pullRequestNumber, r
   );
 }
 
-// The issue events timeline is shared by sticky labels and review requests, so it is fetched at most once
-// per run and only when one of them needs it.
+// Changed files are shared by path labels and restricted labels, and fetched at most once per run.
+function createChangedFilesLoader(token, repository, pullRequestNumber) {
+  let filesPromise = null;
+  return () => {
+    filesPromise ??= getPullRequestFiles(token, repository, pullRequestNumber);
+    return filesPromise;
+  };
+}
+
+// Checks whether pathLabels would add a label to this PR.
+function createPathMatchChecker(config, loadChangedFiles) {
+  return async (labelKey) => {
+    const pathLabels = config.pathLabels.filter((entry) => normalizeName(entry.label) === labelKey);
+
+    if (pathLabels.length === 0) {
+      return false;
+    }
+
+    const changedFiles = await loadChangedFiles();
+    const filesTruncated = changedFiles.length >= PULL_REQUEST_FILES_LIMIT;
+    return findPathLabelsToAdd({ config: { pathLabels }, prLabels: [], changedFiles, filesTruncated }).length > 0;
+  };
+}
+
+// The issue events timeline is shared by sticky labels, restricted labels and review requests, so it is
+// fetched at most once per run and only when one of them needs it.
 function createIssueEventsLoader(token, repository, pullRequestNumber) {
   let eventsPromise = null;
   return () => {
@@ -159,18 +196,18 @@ function createAutomationActorChecker(token) {
   };
 }
 
-// Posts the sticky label notice once per label per pull request. The notice is informational, so a
-// failure here is reported as a warning and does not change the Label Test result.
-async function announceStickyLabels({ token, targetRepository, pullRequestNumber, restorations }) {
+// Posts the sticky or restricted label notice once per label per pull request. The notice is informational,
+// so a failure here is reported as a warning and does not change the Label Test result.
+async function announceLabels({ token, targetRepository, pullRequestNumber, kind, buildComment }) {
   try {
     const comments = await getPullRequestComments(token, targetRepository, pullRequestNumber);
-    const body = buildStickyLabelComment(restorations, comments);
+    const body = buildComment(comments);
 
     if (body !== null) {
       await createPullRequestComment(token, targetRepository, pullRequestNumber, body);
     }
   } catch (error) {
-    console.log(`::warning title=Sticky label comment failed::${escapeWorkflowCommand(error.message)}`);
+    console.log(`::warning title=${kind} label comment failed::${escapeWorkflowCommand(error.message)}`);
   }
 }
 
@@ -196,7 +233,15 @@ function escapeWorkflowCommand(value) {
 // off until the next push. A failure here fails Label Test rather than letting a PR through unlabeled.
 const PATH_LABEL_ACTIONS = new Set(["opened", "synchronize", "reopened"]);
 
-async function applyPathLabels({ token, config, targetRepository, pullRequestNumber, pullRequestIssue, labels }) {
+async function applyPathLabels({
+  token,
+  config,
+  targetRepository,
+  pullRequestNumber,
+  pullRequestIssue,
+  labels,
+  loadChangedFiles,
+}) {
   if (
     config.pathLabels.length === 0
     || !PATH_LABEL_ACTIONS.has(process.env.LABEL_EVENT_ACTION)
@@ -211,7 +256,7 @@ async function applyPathLabels({ token, config, targetRepository, pullRequestNum
     return labels;
   }
 
-  const changedFiles = await getPullRequestFiles(token, targetRepository, pullRequestNumber);
+  const changedFiles = await loadChangedFiles();
   const filesTruncated = changedFiles.length >= PULL_REQUEST_FILES_LIMIT;
   const toAdd = findPathLabelsToAdd({ config, prLabels: labels, changedFiles, filesTruncated });
 
@@ -244,6 +289,7 @@ async function restoreStickyLabels({
   labels,
   isTeamMember,
   isAutomationActor,
+  hasMatchingPath,
   loadIssueEvents,
 }) {
   if (config.stickyLabels.length === 0 || isIgnoredPullRequestAuthor(config, pullRequestIssue?.user?.login)) {
@@ -265,6 +311,7 @@ async function restoreStickyLabels({
     triggeringEvent: readTriggeringLabelEvent(),
     isTeamMember,
     isAutomationActor,
+    hasMatchingPath,
   });
 
   if (restorations.length === 0) {
@@ -284,10 +331,74 @@ async function restoreStickyLabels({
   }
 
   if (config.stickyLabelComment) {
-    await announceStickyLabels({ token, targetRepository, pullRequestNumber, restorations });
+    await announceLabels({
+      token,
+      targetRepository,
+      pullRequestNumber,
+      kind: "Sticky",
+      buildComment: (comments) => buildStickyLabelComment(restorations, comments),
+    });
   }
 
   return Array.isArray(updatedLabels) ? updatedLabels : labels;
+}
+
+// Takes off restricted labels added by someone who is not a configured adder. This runs before the policy
+// evaluation so a label that should not be there never counts toward it.
+async function removeRestrictedLabels({
+  token,
+  config,
+  targetRepository,
+  pullRequestNumber,
+  pullRequestIssue,
+  labels,
+  isTeamMember,
+  isAutomationActor,
+  hasMatchingPath,
+  loadIssueEvents,
+}) {
+  if (isIgnoredPullRequestAuthor(config, pullRequestIssue?.user?.login)) {
+    return labels;
+  }
+
+  const present = new Set(labels.map((label) => normalizeName(label?.name ?? "")));
+
+  if (!config.restrictedLabels.some((entry) => present.has(normalizeName(entry.label)))) {
+    return labels;
+  }
+
+  const removals = await findRestrictedLabelsToRemove({
+    config,
+    prLabels: labels,
+    labelEvents: await loadIssueEvents(),
+    triggeringEvent: readTriggeringLabelEvent(),
+    isTeamMember,
+    isAutomationActor,
+    hasMatchingPath,
+  });
+
+  if (removals.length === 0) {
+    return labels;
+  }
+
+  for (const removal of removals) {
+    await removePullRequestLabel(token, targetRepository, pullRequestNumber, removal.label);
+    const message = formatRestrictedRemoval(removal);
+    console.log(`::warning title=Restricted label removed::${escapeWorkflowCommand(message)}`);
+  }
+
+  if (config.restrictedLabelComment) {
+    await announceLabels({
+      token,
+      targetRepository,
+      pullRequestNumber,
+      kind: "Restricted",
+      buildComment: (comments) => buildRestrictedLabelComment(removals, comments),
+    });
+  }
+
+  const removed = new Set(removals.map((removal) => normalizeName(removal.label)));
+  return labels.filter((label) => !removed.has(normalizeName(label?.name ?? "")));
 }
 
 async function getPullRequestReviews(token, repository, pullRequestNumber) {
@@ -459,6 +570,8 @@ async function main() {
   const isTeamMember = createTeamMembershipChecker(token, properties.organization);
   const isAutomationActor = createAutomationActorChecker(token);
   const loadIssueEvents = createIssueEventsLoader(token, targetRepository, pullRequestNumber);
+  const loadChangedFiles = createChangedFilesLoader(token, targetRepository, pullRequestNumber);
+  const hasMatchingPath = createPathMatchChecker(config, loadChangedFiles);
   const pathLabeled = await applyPathLabels({
     token,
     config,
@@ -466,8 +579,9 @@ async function main() {
     pullRequestNumber,
     pullRequestIssue,
     labels: Array.isArray(pullRequestIssue.labels) ? pullRequestIssue.labels : [],
+    loadChangedFiles,
   });
-  const labels = await restoreStickyLabels({
+  const stickyRestored = await restoreStickyLabels({
     token,
     config,
     targetRepository,
@@ -476,6 +590,19 @@ async function main() {
     labels: pathLabeled,
     isTeamMember,
     isAutomationActor,
+    hasMatchingPath,
+    loadIssueEvents,
+  });
+  const labels = await removeRestrictedLabels({
+    token,
+    config,
+    targetRepository,
+    pullRequestNumber,
+    pullRequestIssue,
+    labels: stickyRestored,
+    isTeamMember,
+    isAutomationActor,
+    hasMatchingPath,
     loadIssueEvents,
   });
   const reviews = await getPullRequestReviews(token, targetRepository, pullRequestNumber);

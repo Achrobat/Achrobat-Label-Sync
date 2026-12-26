@@ -66,6 +66,8 @@ test("reset-configs can reset label-test-workflow-config.jsonc", async () => {
       pathLabels: [],
       stickyLabels: [],
       stickyLabelComment: false,
+      restrictedLabels: [],
+      restrictedLabelComment: false,
       reviewRequests: [],
       workflowDistribution: {
         filterMode: "whitelist",

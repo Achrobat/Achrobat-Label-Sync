@@ -33,6 +33,10 @@ The rules live only in `config/label-test-workflow-config.jsonc` in this reposit
     // { "label": "Affects Balance", "remover": "teams/admin, UltraProdigy" }
   ],
   "stickyLabelComment": false,
+  "restrictedLabels": [
+    // { "label": "Tested on Server", "adder": "teams/admin, UltraProdigy" }
+  ],
+  "restrictedLabelComment": false,
   "reviewRequests": [
     // { "label": "Requires Admin", "reviewer": "teams/admin" },
     // { "label": "Affects Balance", "reviewer": "teams/balance-team", "when": "afterApproval" }
@@ -93,6 +97,25 @@ Behavior:
 - Sticky labels are enforced on pull requests that call the Label Test workflow. Labels on issues are not affected.
 - Removals made with the configured Label Sync token always take precedence, so `Remove-Labels` can remove sticky labels. Only Label Sync admins can run those workflows, so the token's identity is treated as an allowed remover: the GitHub App's `<app-slug>[bot]` login, or the PAT owner's account in PAT mode. In PAT mode, this also means the PAT owner can remove sticky labels by hand.
 - Restoring labels and posting the optional notice use the configured PAT or GitHub App token, which needs pull request (or issue) write access to the target repository; the `Remove-Labels` token already has this. Pull request labels and comments go through GitHub's issues API, since every pull request is also an issue.
+
+## Restricted labels
+
+`restrictedLabels` limits who can add a label. If anyone who is not a configured `adder` puts one on a pull request, Label Test takes it off before evaluating the policy, so it never counts toward required, failing or protected-approval rules, and adds a `Restricted label removed` warning to the run. When `restrictedLabelComment` is `true` (default `false`), the first removal of each label on a pull request also gets a comment naming who can add it, without pinging them.
+
+```jsonc
+"restrictedLabels": [
+  { "label": "Tested on Server", "adder": "teams/admin, my-app[bot]" }
+]
+```
+
+- `adder` uses the same syntax as a sticky label `remover`: users, `teams/<slug>` and GitHub App bot logins, separated by commas.
+- Labels added with the configured Label Sync token are always allowed. Any other bot, including `github-actions[bot]`, must be listed.
+- A label that `pathLabels` would add to the pull request stays on, whoever added it.
+- Restricted labels control adding only. Anyone can remove one unless it is also in `stickyLabels`; with both, only adders can put it on and only removers can take it off.
+- Labels already on open pull requests are checked the next time Label Test runs there. Membership is checked at that point too, so a label added by someone who has since left the team is removed. A label whose history does not show who added it is left alone.
+- The label is visible until the run finishes, so other automation triggered by adding it can still start.
+- Issues and pull requests opened by an `ignoredPullRequestAuthors` login are not covered.
+- If the label cannot be removed, Label Test fails.
 
 ## Review requests
 

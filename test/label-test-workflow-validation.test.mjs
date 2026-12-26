@@ -399,3 +399,23 @@ test("validateLabelTestWorkflowConfig rejects invalid path labels", () => {
     /Duplicate pathLabels entry detected: "asset change"\./,
   );
 });
+
+test("validateLabelTestWorkflowConfig validates restricted labels", () => {
+  const config = validateLabelTestWorkflowConfig({
+    restrictedLabels: [{ label: "Tested", adder: "teams/admin, my-app[bot]" }],
+    restrictedLabelComment: true,
+  });
+
+  assert.deepEqual(config.restrictedLabels.map((entry) => entry.adder.value), ["teams/admin", "my-app[bot]"]);
+  assert.equal(config.restrictedLabelComment, true);
+  assert.deepEqual(validateLabelTestWorkflowConfig({}).restrictedLabels, []);
+  assert.equal(validateLabelTestWorkflowConfig({}).restrictedLabelComment, false);
+  assert.throws(
+    () => validateLabelTestWorkflowConfig({ restrictedLabels: [{ label: "Tested" }] }),
+    /restrictedLabels adder must be a non-empty string\./,
+  );
+  assert.throws(
+    () => validateLabelTestWorkflowConfig({ restrictedLabelComment: "true" }),
+    /field "restrictedLabelComment" must be true or false\./,
+  );
+});

@@ -103,6 +103,10 @@ export function buildLabelRows({ labels, labelTestConfig, repositoryLabels = {},
     add(group.label, `Sticky, only ${joinOr(group.members)} can remove it`);
   }
 
+  for (const group of groupMembers(labelTestConfig.restrictedLabels, "adder", organization).values()) {
+    add(group.label, `Restricted, only ${joinOr(group.members)} can add it`);
+  }
+
   for (const entry of labelTestConfig.reviewRequests) {
     const reviewer = formatMember(entry.reviewer, organization);
     let text = `Requests review from ${reviewer}`;

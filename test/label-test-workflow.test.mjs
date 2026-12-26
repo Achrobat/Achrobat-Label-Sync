@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  buildRestrictedLabelComment,
   buildStickyLabelComment,
   collapseLatestReviewStates,
   evaluatePrLabelTest,
   findPathLabelsToAdd,
+  findRestrictedLabelsToRemove,
   findStickyLabelsToRestore,
+  formatRestrictedRemoval,
   formatReviewRequest,
   formatReviewWithdrawal,
   formatStickyRestoration,
@@ -981,4 +984,87 @@ test("findPathLabelsToAdd adds every missing path label when the file list is tr
     changedFiles: [{ filename: "src/main/java/Foo.java" }],
     filesTruncated: true,
   }), ["Asset Change"]);
+});
+
+const restrictedConfig = { ...emptyConfig, restrictedLabels: [{ label: "Tested", adder: adminTeam }] };
+const stickyRestrictedConfig = { ...restrictedConfig, stickyLabels: [{ label: "Tested", remover: adminTeam }] };
+
+function testedHistory(...steps) {
+  return steps.map(([event, actor], index) => labelEvent(event, "Tested", actor, `2026-12-26T10:00:0${index}Z`, index));
+}
+
+function restrictedRemovals(steps, options = {}) {
+  return findRestrictedLabelsToRemove({
+    config: restrictedConfig,
+    prLabels: [{ name: "tested" }, { name: "Bug" }],
+    labelEvents: testedHistory(...steps),
+    isTeamMember: isAdmin,
+    isAutomationActor: isLabelSync,
+    ...options,
+  });
+}
+
+test("findRestrictedLabelsToRemove removes a label added by someone who is not an adder", async () => {
+  const removals = await restrictedRemovals([["labeled", "Contributor"]]);
+
+  assert.deepEqual(removals, [{ label: "tested", addedBy: "Contributor", adders: [adminTeam] }]);
+  assert.equal(
+    formatRestrictedRemoval(removals[0]),
+    'Restricted label "tested" was added by @Contributor and has been removed. Only teams/admin can add it.',
+  );
+});
+
+test("findRestrictedLabelsToRemove keeps labels from adders and Label Sync but not other bots", async () => {
+  assert.deepEqual(await restrictedRemovals([["labeled", "Maintainer"]]), []);
+  assert.deepEqual(await restrictedRemovals([["labeled", "label-sync-app[bot]"]]), []);
+  assert.equal((await restrictedRemovals([["labeled", "other-app[bot]"]])).length, 1);
+});
+
+test("findRestrictedLabelsToRemove does not carry an adder's label over to a later re-add", async () => {
+  const steps = [["labeled", "Maintainer"], ["unlabeled", "Contributor"], ["labeled", "Contributor"]];
+
+  assert.equal((await restrictedRemovals(steps)).length, 1);
+  assert.deepEqual(await restrictedRemovals(steps, { config: stickyRestrictedConfig }), []);
+});
+
+test("findRestrictedLabelsToRemove removes a sticky label re-added after an allowed removal", async () => {
+  const steps = [["labeled", "Maintainer"], ["unlabeled", "Maintainer"], ["labeled", "Contributor"]];
+  assert.equal((await restrictedRemovals(steps, { config: stickyRestrictedConfig })).length, 1);
+});
+
+test("findRestrictedLabelsToRemove uses the triggering event when the timeline lags", async () => {
+  const triggeringEvent = { action: "labeled", label: "Tested", sender: "Contributor" };
+
+  assert.equal((await restrictedRemovals([], { triggeringEvent }))[0].addedBy, "Contributor");
+  assert.deepEqual(await restrictedRemovals([], { triggeringEvent: { ...triggeringEvent, sender: "Maintainer" } }), []);
+  assert.deepEqual(await restrictedRemovals([]), []);
+});
+
+test("findRestrictedLabelsToRemove keeps a label that pathLabels would add", async () => {
+  const hasMatchingPath = async (labelKey) => labelKey === "tested";
+  assert.deepEqual(await restrictedRemovals([["labeled", "Contributor"]], { hasMatchingPath }), []);
+});
+
+test("findStickyLabelsToRestore only restores a restricted label that was allowed on the PR", async () => {
+  const restore = (steps, options = {}) => findStickyLabelsToRestore({
+    config: stickyRestrictedConfig,
+    prLabels: [],
+    labelEvents: testedHistory(...steps),
+    isTeamMember: isAdmin,
+    isAutomationActor: isLabelSync,
+    ...options,
+  });
+  const byContributor = [["labeled", "Contributor"], ["unlabeled", "Contributor"]];
+
+  assert.deepEqual(await restore(byContributor), []);
+  assert.equal((await restore(byContributor, { hasMatchingPath: async () => true })).length, 1);
+  assert.equal((await restore([["labeled", "Maintainer"], ["unlabeled", "Contributor"]])).length, 1);
+});
+
+test("buildRestrictedLabelComment names the adders once per label", () => {
+  const removals = [{ label: "Tested", addedBy: "Contributor", adders: [adminTeam] }];
+  const body = buildRestrictedLabelComment(removals, []);
+
+  assert.equal(body, "The **Tested** label is restricted and can only be added by the admin team.");
+  assert.equal(buildRestrictedLabelComment(removals, [{ body }]), null);
 });

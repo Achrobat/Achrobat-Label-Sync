@@ -190,6 +190,119 @@ export function findPathLabelsToAdd({ config, prLabels, changedFiles, filesTrunc
     .map((entry) => entry.label);
 }
 
+function sortedLabelEvents(labelEvents, labelKey) {
+  return (labelEvents ?? [])
+    .filter((event) => (event?.event === "labeled" || event?.event === "unlabeled")
+      && typeof event.label?.name === "string"
+      && normalizeName(event.label.name) === labelKey)
+    .sort((left, right) => eventTime(left) - eventTime(right) || eventId(left) - eventId(right));
+}
+
+// Replays a restricted label's history to decide whether it belongs on the PR: an allowed adder applied it
+// and nobody allowed to remove it has taken it off since. Looking only at the latest event would let someone
+// strip a sticky label by quickly removing and re-adding it, or keep one by quickly adding and removing it.
+async function isRestrictedLabelAllowed({
+  adders,
+  removers,
+  events,
+  labelKey,
+  isTeamMember,
+  isAutomationActor,
+  hasMatchingPath,
+}) {
+  const isAllowed = async (members, login) => Boolean(login)
+    && (await isAutomationActor(login) || await isAuthorizedMember(members, login, isTeamMember));
+  let allowed = false;
+
+  for (const event of events) {
+    const login = event.actor?.login;
+
+    if (event.event === "labeled") {
+      allowed ||= await isAllowed(adders, login);
+    } else if (allowed && (!removers || await isAllowed(removers, login))) {
+      allowed = false;
+    }
+  }
+
+  return allowed || hasMatchingPath(labelKey);
+}
+
+function groupMembersByLabel(entries, role) {
+  const byLabel = new Map();
+
+  for (const entry of entries ?? []) {
+    const key = normalizeName(entry.label);
+    byLabel.set(key, [...(byLabel.get(key) ?? []), entry[role]]);
+  }
+
+  return byLabel;
+}
+
+// Finds restricted labels on the PR that were added by someone who is not a configured adder. Labels added
+// by the Label Sync automation identity, or that pathLabels would add anyway, are left alone. So is a label
+// whose history does not show who added it, such as one that was renamed.
+export async function findRestrictedLabelsToRemove({
+  config,
+  prLabels,
+  labelEvents,
+  triggeringEvent,
+  isTeamMember,
+  isAutomationActor = async () => false,
+  hasMatchingPath = async () => false,
+}) {
+  const presentLabels = labelNames(prLabels);
+  const removersByLabel = groupMembersByLabel(config.stickyLabels, "remover");
+  const removals = [];
+
+  for (const [labelKey, adders] of groupMembersByLabel(config.restrictedLabels, "adder")) {
+    if (!presentLabels.has(labelKey)) {
+      continue;
+    }
+
+    const events = sortedLabelEvents(labelEvents, labelKey);
+
+    // New timeline events can take a moment to appear, so fall back to the event that started this run.
+    if (
+      events.at(-1)?.event !== "labeled"
+      && triggeringEvent?.action === "labeled"
+      && typeof triggeringEvent.label === "string"
+      && normalizeName(triggeringEvent.label) === labelKey
+    ) {
+      events.push({ event: "labeled", actor: { login: triggeringEvent.sender } });
+    }
+
+    if (events.at(-1)?.event !== "labeled") {
+      continue;
+    }
+
+    if (await isRestrictedLabelAllowed({
+      adders,
+      removers: removersByLabel.get(labelKey),
+      events,
+      labelKey,
+      isTeamMember,
+      isAutomationActor,
+      hasMatchingPath,
+    })) {
+      continue;
+    }
+
+    removals.push({
+      label: presentLabels.get(labelKey),
+      addedBy: events.at(-1).actor?.login ?? null,
+      adders,
+    });
+  }
+
+  return removals;
+}
+
+export function formatRestrictedRemoval(removal) {
+  const actor = removal.addedBy ? `@${removal.addedBy}` : "an unknown user";
+  return `Restricted label "${removal.label}" was added by ${actor} and has been removed. `
+    + `Only ${formatApprovers(removal.adders)} can add it.`;
+}
+
 // Finds sticky labels that are missing from the pull request because someone who is not a configured
 // remover took them off. The issue timeline is the source of truth: for each missing sticky label, the
 // latest labeled/unlabeled event decides whether it was removed and by whom. The triggering
@@ -199,6 +312,8 @@ export function findPathLabelsToAdd({ config, prLabels, changedFiles, filesTrunc
 // Removals made by the Label Sync automation identity (the configured PAT owner or GitHub App bot) are
 // always accepted. Only admins can run Label Sync workflows such as Remove-Labels, so those removals
 // take precedence over the configured removers.
+//
+// A label that is also restricted is only restored if it was allowed on the PR in the first place.
 export async function findStickyLabelsToRestore({
   config,
   prLabels,
@@ -206,6 +321,7 @@ export async function findStickyLabelsToRestore({
   triggeringEvent,
   isTeamMember,
   isAutomationActor = async () => false,
+  hasMatchingPath = async () => false,
 }) {
   const stickyLabels = config.stickyLabels ?? [];
 
@@ -215,6 +331,7 @@ export async function findStickyLabelsToRestore({
 
   const presentLabels = labelNames(prLabels);
   const latestEvents = latestLabelEvents(labelEvents);
+  const addersByLabel = groupMembersByLabel(config.restrictedLabels, "adder");
   const restorations = [];
 
   for (const [labelKey, sticky] of stickyRemoversByLabel(stickyLabels).entries()) {
@@ -253,6 +370,20 @@ export async function findStickyLabelsToRestore({
       continue;
     }
 
+    const adders = addersByLabel.get(labelKey);
+
+    if (adders && !(await isRestrictedLabelAllowed({
+      adders,
+      removers: sticky.removers,
+      events: sortedLabelEvents(labelEvents, labelKey),
+      labelKey,
+      isTeamMember,
+      isAutomationActor,
+      hasMatchingPath,
+    }))) {
+      continue;
+    }
+
     restorations.push({
       label: removal.label,
       removedBy: removal.removedBy,
@@ -269,8 +400,8 @@ export function formatStickyRestoration(restoration) {
     + `Only ${formatApprovers(restoration.removers)} can remove it.`;
 }
 
-function describeRemover(remover) {
-  return remover.type === "team" ? `the ${remover.slug} team` : remover.login;
+function describeMember(member) {
+  return member.type === "team" ? `the ${member.slug} team` : member.login;
 }
 
 function joinWithOr(values) {
@@ -289,13 +420,20 @@ function stickyLabelNoticePrefix(label) {
   return `The **${label}** label is sticky`;
 }
 
+function restrictedLabelNoticePrefix(label) {
+  return `The **${label}** label is restricted`;
+}
+
+function hasNotice(comments, prefix) {
+  return (comments ?? []).some(
+    (comment) => typeof comment?.body === "string" && comment.body.toLowerCase().includes(prefix.toLowerCase()),
+  );
+}
+
 // The notice is posted only once per label on each pull request. Earlier notices are recognized by their
 // opening text, ignoring case, so changing the configured removers does not cause a second notice.
 export function hasStickyLabelComment(comments, label) {
-  const prefix = stickyLabelNoticePrefix(label).toLowerCase();
-  return (comments ?? []).some(
-    (comment) => typeof comment?.body === "string" && comment.body.toLowerCase().includes(prefix),
-  );
+  return hasNotice(comments, stickyLabelNoticePrefix(label));
 }
 
 // Builds one comment for the restored labels that have not been announced on this pull request yet.
@@ -320,7 +458,20 @@ export function buildStickyLabelComment(restorations, comments) {
   }
 
   return pending
-    .map((restoration) => `${stickyLabelNoticePrefix(restoration.label)} and can only be removed by ${joinWithOr(restoration.removers.map(describeRemover))}.`)
+    .map((restoration) => `${stickyLabelNoticePrefix(restoration.label)} and can only be removed by ${joinWithOr(restoration.removers.map(describeMember))}.`)
+    .join("\n\n");
+}
+
+// Same rules as the sticky label notice: once per label on each pull request, without pinging anyone.
+export function buildRestrictedLabelComment(removals, comments) {
+  const pending = removals.filter((removal) => !hasNotice(comments, restrictedLabelNoticePrefix(removal.label)));
+
+  if (pending.length === 0) {
+    return null;
+  }
+
+  return pending
+    .map((removal) => `${restrictedLabelNoticePrefix(removal.label)} and can only be added by ${joinWithOr(removal.adders.map(describeMember))}.`)
     .join("\n\n");
 }
 
