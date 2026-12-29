@@ -1068,3 +1068,19 @@ test("buildRestrictedLabelComment names the adders once per label", () => {
   assert.equal(body, "The **Tested** label is restricted and can only be added by the admin team.");
   assert.equal(buildRestrictedLabelComment(removals, [{ body }]), null);
 });
+
+test("label comments use custom text and are still posted once per label", () => {
+  const text = "Hands off {label} (really)! Ask {removers}.";
+  const body = buildStickyLabelComment([balanceRestoration], [], text);
+  assert.equal(body, "Hands off Affects Balance (really)! Ask the admin team or UltraProdigy.");
+
+  const newRemovers = { ...balanceRestoration, removers: [adminTeam] };
+  assert.equal(buildStickyLabelComment([newRemovers], [{ body }], text), null);
+  assert.equal(buildStickyLabelComment([newRemovers], [{ body: buildStickyLabelComment([balanceRestoration], []) }], text), null);
+  assert.notEqual(buildStickyLabelComment([{ ...newRemovers, label: "Other" }], [{ body }], text), null);
+
+  assert.equal(
+    buildRestrictedLabelComment([{ label: "Tested $&", adders: [adminTeam] }], [], "Only {adders} can add {label}."),
+    "Only the admin team can add Tested $&.",
+  );
+});

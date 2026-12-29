@@ -416,63 +416,79 @@ function joinWithOr(values) {
   return `${values.slice(0, -1).join(", ")}, or ${values.at(-1)}`;
 }
 
-function stickyLabelNoticePrefix(label) {
-  return `The **${label}** label is sticky`;
+export const DEFAULT_STICKY_LABEL_COMMENT = "The **{label}** label is sticky and can only be removed by {removers}.";
+export const DEFAULT_RESTRICTED_LABEL_COMMENT = "The **{label}** label is restricted and can only be added by {adders}.";
+export const DEFAULT_FIRST_TIME_CONTRIBUTOR_COMMENT = "Thanks for the PR! The **Label Test** check is failing because this PR doesn't have a label yet. You don't need to do anything: a maintainer will add one when they review it.";
+
+function fillTemplate(template, values) {
+  return template.replace(/\{(\w+)\}/g, (placeholder, name) => values[name] ?? placeholder);
 }
 
-function restrictedLabelNoticePrefix(label) {
-  return `The **${label}** label is restricted`;
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function hasNotice(comments, prefix) {
-  return (comments ?? []).some(
-    (comment) => typeof comment?.body === "string" && comment.body.toLowerCase().includes(prefix.toLowerCase()),
-  );
+// Matches a notice for this label whoever it names, so changing the configured members does not post it again.
+function noticePattern(template, label, membersKey) {
+  const source = template
+    .split(`{${membersKey}}`)
+    .map((part) => escapeRegExp(fillTemplate(part, { label })))
+    .join("[\\s\\S]*?");
+  return new RegExp(source, "i");
 }
 
-// The notice is posted only once per label on each pull request. Earlier notices are recognized by their
-// opening text, ignoring case, so changing the configured removers does not cause a second notice.
-export function hasStickyLabelComment(comments, label) {
-  return hasNotice(comments, stickyLabelNoticePrefix(label));
-}
+// Builds one comment for the labels that have not been announced on this pull request yet. The default text is
+// always recognized too, so customizing the text does not repeat older notices. Members are written without
+// "@" so the notice does not ping them.
+function buildLabelComment({ entries, comments, template, defaultTemplate, membersKey }) {
+  const pending = new Map();
 
-// Builds one comment for the restored labels that have not been announced on this pull request yet.
-// Users and teams are written without "@" so the notice does not ping the removers.
-export function buildStickyLabelComment(restorations, comments) {
-  const pending = [];
-  const seen = new Set();
+  for (const entry of entries) {
+    const patterns = [template, defaultTemplate].map((text) => noticePattern(text, entry.label, membersKey));
+    const announced = (comments ?? []).some(
+      (comment) => typeof comment?.body === "string" && patterns.some((pattern) => pattern.test(comment.body)),
+    );
+    const key = normalizeName(entry.label);
 
-  for (const restoration of restorations) {
-    const key = normalizeName(restoration.label);
-
-    if (seen.has(key) || hasStickyLabelComment(comments, restoration.label)) {
-      continue;
+    if (!announced && !pending.has(key)) {
+      pending.set(key, fillTemplate(template, {
+        label: entry.label,
+        [membersKey]: joinWithOr(entry[membersKey].map(describeMember)),
+      }));
     }
-
-    seen.add(key);
-    pending.push(restoration);
   }
 
-  if (pending.length === 0) {
-    return null;
-  }
-
-  return pending
-    .map((restoration) => `${stickyLabelNoticePrefix(restoration.label)} and can only be removed by ${joinWithOr(restoration.removers.map(describeMember))}.`)
-    .join("\n\n");
+  return pending.size > 0 ? [...pending.values()].join("\n\n") : null;
 }
 
-// Same rules as the sticky label notice: once per label on each pull request, without pinging anyone.
-export function buildRestrictedLabelComment(removals, comments) {
-  const pending = removals.filter((removal) => !hasNotice(comments, restrictedLabelNoticePrefix(removal.label)));
+export function buildStickyLabelComment(restorations, comments, template = DEFAULT_STICKY_LABEL_COMMENT) {
+  return buildLabelComment({
+    entries: restorations,
+    comments,
+    template,
+    defaultTemplate: DEFAULT_STICKY_LABEL_COMMENT,
+    membersKey: "removers",
+  });
+}
 
-  if (pending.length === 0) {
-    return null;
-  }
+export function buildRestrictedLabelComment(removals, comments, template = DEFAULT_RESTRICTED_LABEL_COMMENT) {
+  return buildLabelComment({
+    entries: removals,
+    comments,
+    template,
+    defaultTemplate: DEFAULT_RESTRICTED_LABEL_COMMENT,
+    membersKey: "adders",
+  });
+}
 
-  return pending
-    .map((removal) => `${restrictedLabelNoticePrefix(removal.label)} and can only be added by ${joinWithOr(removal.adders.map(describeMember))}.`)
-    .join("\n\n");
+const ESTABLISHED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]);
+
+// Rules out known associations instead of matching FIRST_TIME_CONTRIBUTOR, because GitHub can report "NONE"
+// for new contributors.
+export function isFirstTimeContributor(pullRequest) {
+  return typeof pullRequest?.author_association === "string"
+    && !ESTABLISHED_ASSOCIATIONS.has(pullRequest.author_association)
+    && pullRequest.user?.type !== "Bot";
 }
 
 export async function evaluatePrLabelTest({
@@ -487,6 +503,7 @@ export async function evaluatePrLabelTest({
     return {
       passed: true,
       failures: [],
+      missingRequiredLabel: false,
     };
   }
 
@@ -505,10 +522,10 @@ export async function evaluatePrLabelTest({
   ];
   const protectedLabelApprovals = config.protectedLabelApprovals ?? [];
 
-  if (
-    requiredLabels.length > 0
-    && !requiredLabels.some((label) => presentLabels.has(normalizeName(label)))
-  ) {
+  const missingRequiredLabel = requiredLabels.length > 0
+    && !requiredLabels.some((label) => presentLabels.has(normalizeName(label)));
+
+  if (missingRequiredLabel) {
     failures.push(`PR must have at least one required label: ${requiredLabels.join(", ")}.`);
   }
 
@@ -539,6 +556,7 @@ export async function evaluatePrLabelTest({
   return {
     passed: failures.length === 0,
     failures,
+    missingRequiredLabel,
   };
 }
 

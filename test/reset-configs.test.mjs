@@ -7,6 +7,11 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 import { readJsonc } from "../scripts/lib/config-utils.mjs";
+import {
+  DEFAULT_FIRST_TIME_CONTRIBUTOR_COMMENT,
+  DEFAULT_RESTRICTED_LABEL_COMMENT,
+  DEFAULT_STICKY_LABEL_COMMENT,
+} from "../scripts/lib/label-test-workflow.mjs";
 
 const execFileAsync = promisify(execFile);
 const workspaceRoot = path.resolve(import.meta.dirname, "..");
@@ -65,9 +70,13 @@ test("reset-configs can reset label-test-workflow-config.jsonc", async () => {
       protectedLabelApprovals: [],
       pathLabels: [],
       stickyLabels: [],
+      firstTimeContributorComment: false,
+      firstTimeContributorCommentText: DEFAULT_FIRST_TIME_CONTRIBUTOR_COMMENT,
       stickyLabelComment: false,
+      stickyLabelCommentText: DEFAULT_STICKY_LABEL_COMMENT,
       restrictedLabels: [],
       restrictedLabelComment: false,
+      restrictedLabelCommentText: DEFAULT_RESTRICTED_LABEL_COMMENT,
       reviewRequests: [],
       workflowDistribution: {
         filterMode: "whitelist",

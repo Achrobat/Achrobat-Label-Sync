@@ -419,3 +419,27 @@ test("validateLabelTestWorkflowConfig validates restricted labels", () => {
     /field "restrictedLabelComment" must be true or false\./,
   );
 });
+
+test("validateLabelTestWorkflowConfig validates comment switches and texts", () => {
+  const defaults = validateLabelTestWorkflowConfig({});
+  assert.equal(defaults.firstTimeContributorComment, false);
+  assert.throws(
+    () => validateLabelTestWorkflowConfig({ firstTimeContributorComment: "Hi" }),
+    /field "firstTimeContributorComment" must be true or false\./,
+  );
+
+  for (const key of ["firstTimeContributorCommentText", "stickyLabelCommentText", "restrictedLabelCommentText"]) {
+    assert.ok(defaults[key]);
+    assert.equal(validateLabelTestWorkflowConfig({ [key]: " About {label} " })[key], "About {label}");
+    assert.throws(() => validateLabelTestWorkflowConfig({ [key]: " " }), /must be a non-empty string\./);
+  }
+
+  assert.throws(
+    () => validateLabelTestWorkflowConfig({ stickyLabelCommentText: "{label}: ask {remover}" }),
+    /unknown placeholder "\{remover\}"\. Use \{label\} or \{removers\}\./,
+  );
+  assert.throws(
+    () => validateLabelTestWorkflowConfig({ restrictedLabelCommentText: "Ask {adders}" }),
+    /must include \{label\}\./,
+  );
+});

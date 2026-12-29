@@ -14,6 +14,7 @@ import {
   formatReviewRequest,
   formatReviewWithdrawal,
   formatStickyRestoration,
+  isFirstTimeContributor,
   isIgnoredPullRequestAuthor,
   planReviewRequests,
   PULL_REQUEST_FILES_LIMIT,
@@ -336,7 +337,7 @@ async function restoreStickyLabels({
       targetRepository,
       pullRequestNumber,
       kind: "Sticky",
-      buildComment: (comments) => buildStickyLabelComment(restorations, comments),
+      buildComment: (comments) => buildStickyLabelComment(restorations, comments, config.stickyLabelCommentText),
     });
   }
 
@@ -393,7 +394,7 @@ async function removeRestrictedLabels({
       targetRepository,
       pullRequestNumber,
       kind: "Restricted",
-      buildComment: (comments) => buildRestrictedLabelComment(removals, comments),
+      buildComment: (comments) => buildRestrictedLabelComment(removals, comments, config.restrictedLabelCommentText),
     });
   }
 
@@ -531,6 +532,45 @@ async function applyReviewRequests({
   }
 }
 
+// Tells a first-time contributor why the check is failing. Only the first attempt of the "opened" run
+// comments, so reruns after a review never post it again or add it to older pull requests.
+async function welcomeFirstTimeContributor({
+  token,
+  config,
+  organization,
+  targetRepository,
+  pullRequestNumber,
+  pullRequestIssue,
+  result,
+}) {
+  if (
+    !config.firstTimeContributorComment
+    || !result.missingRequiredLabel
+    || process.env.LABEL_EVENT_ACTION !== "opened"
+    || (process.env.GITHUB_RUN_ATTEMPT ?? "1") !== "1"
+    || !isFirstTimeContributor(pullRequestIssue)
+  ) {
+    return;
+  }
+
+  try {
+    // Private organization members are not always reported as MEMBER.
+    const membership = await githubRequest(
+      token,
+      "GET",
+      `/orgs/${organization}/memberships/${encodeURIComponent(pullRequestIssue.user.login)}`,
+      null,
+      { allowNotFound: true },
+    );
+
+    if (membership?.state !== "active") {
+      await createPullRequestComment(token, targetRepository, pullRequestNumber, config.firstTimeContributorCommentText);
+    }
+  } catch (error) {
+    console.log(`::warning title=First-time contributor comment failed::${escapeWorkflowCommand(error.message)}`);
+  }
+}
+
 function printEvaluation(result) {
   if (result.passed) {
     console.log("Label Test passed.");
@@ -616,6 +656,16 @@ async function main() {
   });
 
   printEvaluation(result);
+
+  await welcomeFirstTimeContributor({
+    token,
+    config,
+    organization: properties.organization,
+    targetRepository,
+    pullRequestNumber,
+    pullRequestIssue,
+    result,
+  });
 
   await applyReviewRequests({
     token,

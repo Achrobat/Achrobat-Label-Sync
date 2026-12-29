@@ -1,4 +1,9 @@
 import {
+  DEFAULT_FIRST_TIME_CONTRIBUTOR_COMMENT,
+  DEFAULT_RESTRICTED_LABEL_COMMENT,
+  DEFAULT_STICKY_LABEL_COMMENT,
+} from "./label-test-workflow.mjs";
+import {
   assert,
   labelSpecKey,
   normalizeColor,
@@ -784,6 +789,25 @@ function validateLabelTestBoolean(value, configKey) {
   return value;
 }
 
+// "placeholders" lists what the text may use; {label} is required when it is one of them, because the comment is
+// posted once per label.
+function validateCommentText(value, configKey, placeholders = []) {
+  const field = `config/label-test-workflow-config.jsonc field "${configKey}"`;
+  assert(typeof value === "string" && value.trim(), `${field} must be a non-empty string.`);
+
+  if (placeholders.length > 0) {
+    const used = [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
+    const unknown = used.find((name) => !placeholders.includes(name));
+    assert(
+      unknown === undefined,
+      `${field} has unknown placeholder "{${unknown}}". Use ${placeholders.map((name) => `{${name}}`).join(" or ")}.`,
+    );
+    assert(used.includes("label"), `${field} must include {label}.`);
+  }
+
+  return value.trim();
+}
+
 export function validateLabelTestWorkflowConfig(labelTestWorkflowConfig) {
   assert(
     labelTestWorkflowConfig && typeof labelTestWorkflowConfig === "object" && !Array.isArray(labelTestWorkflowConfig),
@@ -801,6 +825,14 @@ export function validateLabelTestWorkflowConfig(labelTestWorkflowConfig) {
 
   return {
     requiredLabels: validateLabelNameEntries(labelTestWorkflowConfig.requiredLabels ?? [], "requiredLabels"),
+    firstTimeContributorComment: validateLabelTestBoolean(
+      labelTestWorkflowConfig.firstTimeContributorComment ?? false,
+      "firstTimeContributorComment",
+    ),
+    firstTimeContributorCommentText: validateCommentText(
+      labelTestWorkflowConfig.firstTimeContributorCommentText ?? DEFAULT_FIRST_TIME_CONTRIBUTOR_COMMENT,
+      "firstTimeContributorCommentText",
+    ),
     failingLabels,
     ignoredPullRequestAuthors: validatePullRequestAuthorEntries(
       labelTestWorkflowConfig.ignoredPullRequestAuthors ?? [],
@@ -812,10 +844,20 @@ export function validateLabelTestWorkflowConfig(labelTestWorkflowConfig) {
       labelTestWorkflowConfig.stickyLabelComment ?? false,
       "stickyLabelComment",
     ),
+    stickyLabelCommentText: validateCommentText(
+      labelTestWorkflowConfig.stickyLabelCommentText ?? DEFAULT_STICKY_LABEL_COMMENT,
+      "stickyLabelCommentText",
+      ["label", "removers"],
+    ),
     restrictedLabels: validateRestrictedLabels(labelTestWorkflowConfig.restrictedLabels ?? []),
     restrictedLabelComment: validateLabelTestBoolean(
       labelTestWorkflowConfig.restrictedLabelComment ?? false,
       "restrictedLabelComment",
+    ),
+    restrictedLabelCommentText: validateCommentText(
+      labelTestWorkflowConfig.restrictedLabelCommentText ?? DEFAULT_RESTRICTED_LABEL_COMMENT,
+      "restrictedLabelCommentText",
+      ["label", "adders"],
     ),
     reviewRequests: validateReviewRequests(labelTestWorkflowConfig.reviewRequests ?? []),
     pathLabels: validatePathLabels(labelTestWorkflowConfig.pathLabels ?? []),

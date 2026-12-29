@@ -10,6 +10,8 @@ The rules live only in `config/label-test-workflow-config.jsonc` in this reposit
     // "Bug",
     // "Feature"
   ],
+  "firstTimeContributorComment": false,
+  "firstTimeContributorCommentText": "Thanks for the PR! The **Label Test** check is failing because this PR doesn't have a label yet. You don't need to do anything: a maintainer will add one when they review it.",
   "failingLabels": [
     // "Blocked",
     // "Do Not Merge"
@@ -33,10 +35,12 @@ The rules live only in `config/label-test-workflow-config.jsonc` in this reposit
     // { "label": "Affects Balance", "remover": "teams/admin, UltraProdigy" }
   ],
   "stickyLabelComment": false,
+  "stickyLabelCommentText": "The **{label}** label is sticky and can only be removed by {removers}.",
   "restrictedLabels": [
     // { "label": "Tested on Server", "adder": "teams/admin, UltraProdigy" }
   ],
   "restrictedLabelComment": false,
+  "restrictedLabelCommentText": "The **{label}** label is restricted and can only be added by {adders}.",
   "reviewRequests": [
     // { "label": "Requires Admin", "reviewer": "teams/admin" },
     // { "label": "Affects Balance", "reviewer": "teams/balance-team", "when": "afterApproval" }
@@ -67,6 +71,17 @@ Behavior:
 - Approvers prefixed with `teams/`, such as `teams/admin`, are GitHub team slugs in the configured organization.
 - One entry can list several approvers separated by commas, such as `"approver": "teams/admin, UltraProdigy"`; an array of names also works. Any one of them can approve. Separate entries per approver still work.
 
+## First-time contributor comment
+
+Contributors from outside the organization can't add labels, so the required-label check fails on their pull requests until a maintainer adds one. Set `firstTimeContributorComment` to `true` to post a comment explaining this. `firstTimeContributorCommentText` sets the message:
+
+```jsonc
+"firstTimeContributorComment": true,
+"firstTimeContributorCommentText": "Thanks for the PR! The **Label Test** check is failing because this PR doesn't have a label yet. You don't need to do anything: a maintainer will add one when they review it."
+```
+
+It is posted once, when the pull request is opened, and only if no required label is present. "First-time" is per repository: owners, organization members, collaborators and anyone who has already contributed to that repository don't get it, and neither do bots. It is off by default. A failure to comment is only a warning.
+
 ## Path labels
 
 `pathLabels` adds a label to a pull request that changes a file matching one of the entry's globs. Label Test checks when the pull request is opened, reopened or pushed to, adds any matching label before evaluating the policy, and adds a `Path label added` notice to the run. The added label counts toward required, failing and protected-approval rules in the same run.
@@ -87,7 +102,7 @@ Behavior:
 
 ## Sticky labels
 
-`stickyLabels` keeps a label on a pull request once it has been applied. Anyone can add a sticky label, but only a configured `remover` can take it off. If anyone else removes it, the next Label Test run puts it back before evaluating the policy, and adds a `Sticky label restored` warning to the run naming who removed it. When `stickyLabelComment` is `true` (default `false`), the first time a label is restored on a pull request, Label Test also comments, for example: "The **Affects Balance** label is sticky and can only be removed by the admin team or UltraProdigy." Later restorations of the same label on that pull request do not comment again. The comment names removers without `@`, so it does not notify them.
+`stickyLabels` keeps a label on a pull request once it has been applied. Anyone can add a sticky label, but only a configured `remover` can take it off. If anyone else removes it, the next Label Test run puts it back before evaluating the policy, and adds a `Sticky label restored` warning to the run naming who removed it. When `stickyLabelComment` is `true` (default `false`), the first time a label is restored on a pull request, Label Test also comments, for example: "The **Affects Balance** label is sticky and can only be removed by the admin team or UltraProdigy." Later restorations of the same label on that pull request do not comment again. The comment names removers without `@`, so it does not notify them. `stickyLabelCommentText` changes the message: it must include `{label}` and can include `{removers}`. Rewording it can repeat the comment once on pull requests that already have one in earlier custom wording.
 
 - `remover` uses the same syntax as protected label approvers: a GitHub user such as `UltraProdigy`, or a team such as `teams/admin`. GitHub App bot logins such as `label-sync-app[bot]` are also accepted, so an automation identity can be allowed to remove the label.
 - List several removers in one entry separated by commas, such as `"remover": "teams/admin, UltraProdigy"`, or repeat an entry with the same label. Any one of them can remove it.
@@ -100,7 +115,7 @@ Behavior:
 
 ## Restricted labels
 
-`restrictedLabels` limits who can add a label. If anyone who is not a configured `adder` puts one on a pull request, Label Test takes it off before evaluating the policy, so it never counts toward required, failing or protected-approval rules, and adds a `Restricted label removed` warning to the run. When `restrictedLabelComment` is `true` (default `false`), the first removal of each label on a pull request also gets a comment naming who can add it, without pinging them.
+`restrictedLabels` limits who can add a label. If anyone who is not a configured `adder` puts one on a pull request, Label Test takes it off before evaluating the policy, so it never counts toward required, failing or protected-approval rules, and adds a `Restricted label removed` warning to the run. When `restrictedLabelComment` is `true` (default `false`), the first removal of each label on a pull request also gets a comment naming who can add it, without pinging them. `restrictedLabelCommentText` changes the message in the same way, using `{label}` and `{adders}`.
 
 ```jsonc
 "restrictedLabels": [

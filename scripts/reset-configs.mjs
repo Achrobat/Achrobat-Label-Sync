@@ -103,6 +103,11 @@ const configDefaults = {
     // "Feature"
   ],
 
+  // When true, Label Test posts a one-time comment when a first-time contributor from outside the organization
+  // opens a PR that has none of the required labels. "First-time" is per repository.
+  "firstTimeContributorComment": false,
+  "firstTimeContributorCommentText": "Thanks for the PR! The **Label Test** check is failing because this PR doesn't have a label yet. You don't need to do anything: a maintainer will add one when they review it.",
+
   // Any matching PR label in this list fails the check.
   "failingLabels": [
     // "Blocked",
@@ -151,8 +156,10 @@ const configDefaults = {
   ],
 
   // When true, the first time a sticky label is restored on a PR, Label Test posts a one-time comment naming
-  // who can remove it. Later restorations of the same label on that PR do not comment again.
+  // who can remove it. Later restorations of the same label on that PR do not comment again. The text must
+  // include {label} and can include {removers}.
   "stickyLabelComment": false,
+  "stickyLabelCommentText": "The **{label}** label is sticky and can only be removed by {removers}.",
 
   // Restricted labels can only be added by the listed adders (user, team member, or GitHub App bot login such
   // as "my-app[bot]"). If anyone else adds one, Label Test takes it off before checking the PR. Labels added
@@ -164,8 +171,9 @@ const configDefaults = {
   ],
 
   // When true, the first time a restricted label is taken off a PR, Label Test posts a one-time comment naming
-  // who can add it.
+  // who can add it. The text must include {label} and can include {adders}.
   "restrictedLabelComment": false,
+  "restrictedLabelCommentText": "The **{label}** label is restricted and can only be added by {adders}.",
 
   // Review requests ask a user or team to review a PR that has the label. "when" picks the timing:
   //   "labeled" (default): request the reviewer as soon as the label is on the PR.
